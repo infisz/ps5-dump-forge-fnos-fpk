@@ -1,0 +1,127 @@
+name: build-fpk
+
+on:
+  schedule:
+    - cron: "30 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "强制重新打包当前最新版本"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  SOURCE_REPO: Macondo1224/ps5-dump-forge-fpk-build
+  UPSTREAM_REPO: quer3q/ps5-dump-forge
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  package-fpk:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 获取原仓库最新版本与二进制信息
+        id: info
+        run: |
+          set -euo pipefail
+          MANIFEST_URL="https://githubusercontent.com{SOURCE_REPO}/main/feed/manifest.json"
+          curl -fsSL "$MANIFEST_URL" -o upstream_manifest.json
+
+          VER=$(jq -r '.version' upstream_manifest.json)
+          SHA=$(jq -r '.assets.x86_64.sha256' upstream_manifest.json)
+          RAW_URL=$(jq -r '.assets.x86_64.file' upstream_manifest.json | sed 's|^https://ghfast.top||')
+
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "raw_url=$RAW_URL" >> "$GITHUB_OUTPUT"
+          echo "上游构建版本: $VER"
+          echo "直连下载地址: $RAW_URL"
+
+          EXISTS=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
+            "https://github.com{{ github.repository }}/releases/tags/v${VER}" \
+            -o /dev/null -w "%{http_code}" || true)
+
+          if [ "$EXISTS" = "200" ] && [ "${{ github.event.inputs.force }}" != "true" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "版本 v${VER} 已存在，跳过打包"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 下载原仓库二进制并打包 .fpk
+        id: fpk
+        if: steps.info.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          VER="${{ steps.info.outputs.ver }}"
+          EXPECTED_SHA="${{ steps.info.outputs.sha }}"
+          RAW_URL="${{ steps.info.outputs.raw_url }}"
+          UP_TAG="v${VER%%-*}"
+          FPK_FILE="ps5dumpforge-${VER}.fpk"
+
+          # 1. 下载并校验原仓库预编译的二进制文件
+          curl -fsSL "$RAW_URL" -o ps5-dump-forge-webui
+          ACTUAL_SHA=$(sha256sum ps5-dump-forge-webui | cut -d' ' -f1)
+          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::SHA256 校验失败！期望: $EXPECTED_SHA 实际: $ACTUAL_SHA"
+            exit 1
+          fi
+
+          # 2. 安装图像处理依赖并下载飞牛官方 fnpack 工具
+          sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
+          sudo curl -fsSL "https://fnnas.com" -o /usr/local/bin/fnpack
+          sudo chmod +x /usr/local/bin/fnpack
+
+          # 3. 组装 fpk 目录
+          rm -rf build-fpk
+          cp -r fpk-template build-fpk
+          mkdir -p build-fpk/app/bin build-fpk/app/ui/images
+
+          sed -i "s/__VERSION__/${VER}/g" build-fpk/manifest
+          mv ps5-dump-forge-webui build-fpk/app/bin/ps5-dump-forge-webui
+          chmod 755 build-fpk/app/bin/ps5-dump-forge-webui build-fpk/cmd/main build-fpk/app/updater/updater.py
+
+          # 4. 浅克隆上游源码提取原版图标
+          git clone --depth 1 --branch "$UP_TAG" "https://github.com{UPSTREAM_REPO}.git" up-src || true
+          SRC_ICON=$(find up-src -maxdepth 5 \( -iname "*icon*.png" -o -iname "*logo*.svg" -o -iname "*icon*.svg" \) | head -n 1 || true)
+          if [ -n "$SRC_ICON" ]; then
+            echo "提取原版图标: $SRC_ICON"
+            convert -background none "$SRC_ICON" -resize 256x256 -gravity center -extent 256x256 build-fpk/ICON_256.PNG
+            convert -background none "$SRC_ICON" -resize 64x64 -gravity center -extent 64x64 build-fpk/ICON.PNG
+          else
+            echo "生成备用蓝底图标"
+            python3 -c '
+          from PIL import Image, ImageDraw
+          for size, out in [(256, "build-fpk/ICON_256.PNG"), (64, "build-fpk/ICON.PNG")]:
+              img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              draw = ImageDraw.Draw(img)
+              pad, r, c, d = int(size * 0.06), int(size * 0.22), size // 2, int(size * 0.26)
+              draw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=r, fill=(0, 67, 156, 255))
+              draw.polygon([(c, c - d), (c + d, c), (c, c + d), (c - d, c)], fill=(255, 255, 255, 255))
+              img.save(out, "PNG")
+          '
+          fi
+          cp build-fpk/ICON_256.PNG build-fpk/app/ui/images/icon_256.png
+          cp build-fpk/ICON.PNG build-fpk/app/ui/images/icon_64.png
+
+          # 5. 执行打包
+          fnpack build build-fpk
+          mv build-fpk*.fpk "$FPK_FILE"
+          echo "file=$FPK_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: 发布 .fpk 到 Release
+        if: steps.info.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          VER="${{ steps.info.outputs.ver }}"
+          FPK_FILE="${{ steps.fpk.outputs.file }}"
+
+          gh release delete "v${VER}" --yes --cleanup-tag 2>/dev/null || true
+
+          gh release create "v${VER}" "$FPK_FILE" \
+            --title "PS5 Dump Forge 飞牛安装包 ${VER}" \
+            --notes "直接封装自 ${SOURCE_REPO} 预编译二进制产物（已通过 SHA256 校验），可在飞牛 fnOS 应用中心直接手动安装。"
