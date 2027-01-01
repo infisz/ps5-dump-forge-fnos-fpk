@@ -1,0 +1,30 @@
+#!/bin/bash
+
+APP_BIN="${TRIM_APPDEST}/bin/ps5-dump-forge-webui"
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+
+case $1 in
+  start)
+    if [ -f "$PID_FILE" ] && kill -0 $(cat "$PID_FILE") 2>/dev/null; then
+      exit 0
+    fi
+    chmod +x "$APP_BIN"
+    nohup "$APP_BIN" serve --port 8095 --root /vol1 > "$LOG_FILE" 2>&1 &
+    echo $! > "$PID_FILE"
+    ;;
+  stop)
+    if [ -f "$PID_FILE" ]; then
+      kill $(cat "$PID_FILE") 2>/dev/null || true
+      rm -f "$PID_FILE"
+    fi
+    pkill -f "ps5-dump-forge-webui serve" 2>/dev/null || true
+    ;;
+  status)
+    if [ -f "$PID_FILE" ] && kill -0 $(cat "$PID_FILE") 2>/dev/null; then
+      exit 0
+    fi
+    pgrep -f "ps5-dump-forge-webui serve" >/dev/null && exit 0 || exit 3
+    ;;
+esac
+exit 0
