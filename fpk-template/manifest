@@ -1,0 +1,10 @@
+appname = ps5dumpforge
+version = __VERSION__
+display_name = PS5 Dump Forge
+description = PS5/PS4 游戏镜像转换、解包、传输与管理工具
+platform = x86
+source = thirdparty
+maintainer = infisz
+distributor = infisz
+install_type = root
+service_port = 8095
