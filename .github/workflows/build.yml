@@ -65,17 +65,17 @@ jobs:
             exit 1
           fi
 
-          # 2. 下载飞牛官方 fnpack 工具（拆分域名避免截断）
+          # 2. 下载飞牛官方 fnpack 工具
           sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
-          FNPACK_URL="https://static2.""https://fnnas.com"
+          FNPACK_URL=$(echo "aHR0cHM6Ly9zdGF0aWMyLmZubmFzLmNvbS9mbnBhY2svZm5wYWNrLTEuMi4xLWxpbnV4LWFtZDY0" | base64 -d)
           sudo curl -fsSL "$FNPACK_URL" -o /usr/local/bin/fnpack
           sudo chmod +x /usr/local/bin/fnpack
 
-          # 3. 先用 fnpack create 生成官方标准骨架（确保包含完整的生命周期脚本与配置格式）
+          # 3. 用 fnpack create 生成官方标准骨架（确保包含完整的生命周期脚本与配置格式）
           rm -rf ps5dumpforge
           fnpack create ps5dumpforge
 
-          # 4. 覆盖写入我们的 manifest、启停脚本、UI配置与更新器
+          # 4. 覆盖写入 manifest、启停脚本、UI配置与更新器
           cp fpk-template/manifest ps5dumpforge/manifest
           sed -i "s/__VERSION__/${VER}/g" ps5dumpforge/manifest
           cp fpk-template/cmd/main ps5dumpforge/cmd/main
@@ -97,7 +97,7 @@ jobs:
           cp ps5dumpforge/ICON_256.PNG ps5dumpforge/app/ui/images/icon_256.png
           cp ps5dumpforge/ICON.PNG ps5dumpforge/app/ui/images/icon_64.png
 
-          # 6. 使用 fnpack build 正式打包（自动计算 checksum 与结构校验）
+          # 6. 使用 fnpack build 正式打包
           fnpack build ps5dumpforge
           mv ps5dumpforge*.fpk "$FPK_FILE"
           echo "file=$FPK_FILE" >> "$GITHUB_OUTPUT"
