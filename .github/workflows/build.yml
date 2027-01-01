@@ -52,9 +52,10 @@ jobs:
         run: |
           set -euo pipefail
           VER="${{ steps.info.outputs.ver }}"
+          BASE_VER="${VER%%-*}"
           EXPECTED_SHA="${{ steps.info.outputs.sha }}"
           ASSET_NAME="${{ steps.info.outputs.asset }}"
-          UP_TAG="v${VER%%-*}"
+          UP_TAG="v${BASE_VER}"
           FPK_FILE="ps5dumpforge-${VER}.fpk"
 
           # 1. 下载原仓库二进制并校验 SHA256
@@ -71,13 +72,27 @@ jobs:
           sudo curl -fsSL "$FNPACK_URL" -o /usr/local/bin/fnpack
           sudo chmod +x /usr/local/bin/fnpack
 
-          # 3. 用 fnpack create 生成官方标准骨架（确保包含完整的生命周期脚本与配置格式）
+          # 3. 用 fnpack create 生成官方标准骨架
           rm -rf ps5dumpforge
           fnpack create ps5dumpforge
+          echo "=== 原生 manifest 内容 ==="
+          cat ps5dumpforge/manifest
 
-          # 4. 覆盖写入 manifest、启停脚本、UI配置与更新器
-          cp fpk-template/manifest ps5dumpforge/manifest
-          sed -i "s/__VERSION__/${VER}/g" ps5dumpforge/manifest
+          # 4. 在原生 manifest 基础上精确修改字段（保留所有官方必填字段，version 使用纯数字点分格式）
+          sed -i "s/^version=.*/version=${BASE_VER}/g" ps5dumpforge/manifest
+          sed -i "s/^display_name=.*/display_name=PS5 Dump Forge/g" ps5dumpforge/manifest
+          sed -i "s/^description=.*/description=PS5\/PS4 游戏镜像转换、解包、传输与管理工具/g" ps5dumpforge/manifest
+          sed -i "s/^maintainer=.*/maintainer=infisz/g" ps5dumpforge/manifest
+          sed -i "s/^distributor=.*/distributor=infisz/g" ps5dumpforge/manifest
+          if grep -q "^service_port=" ps5dumpforge/manifest; then
+            sed -i "s/^service_port=.*/service_port=8095/g" ps5dumpforge/manifest
+          else
+            echo "service_port=8095" >> ps5dumpforge/manifest
+          fi
+          echo "=== 修改后 manifest 内容 ==="
+          cat ps5dumpforge/manifest
+
+          # 5. 写入启停脚本、UI配置、二进制与更新器
           cp fpk-template/cmd/main ps5dumpforge/cmd/main
           cp fpk-template/app/ui/config ps5dumpforge/app/ui/config
 
@@ -86,7 +101,7 @@ jobs:
           cp fpk-template/app/updater/updater.py ps5dumpforge/app/updater/updater.py
           chmod 755 ps5dumpforge/app/bin/ps5-dump-forge-webui ps5dumpforge/cmd/* ps5dumpforge/app/updater/updater.py
 
-          # 5. 提取原版图标并替换为官方骨架默认图标
+          # 6. 提取原版图标并替换
           gh repo clone "${UPSTREAM_REPO}" up-src -- --depth 1 --branch "$UP_TAG" || true
           SRC_ICON=$(find up-src -maxdepth 5 \( -iname "*icon*.png" -o -iname "*logo*.svg" -o -iname "*icon*.svg" \) | head -n 1 || true)
           if [ -n "$SRC_ICON" ]; then
@@ -97,7 +112,7 @@ jobs:
           cp ps5dumpforge/ICON_256.PNG ps5dumpforge/app/ui/images/icon_256.png
           cp ps5dumpforge/ICON.PNG ps5dumpforge/app/ui/images/icon_64.png
 
-          # 6. 使用 fnpack build 正式打包
+          # 7. 使用 fnpack build 正式打包
           fnpack build ps5dumpforge
           mv ps5dumpforge*.fpk "$FPK_FILE"
           echo "file=$FPK_FILE" >> "$GITHUB_OUTPUT"
