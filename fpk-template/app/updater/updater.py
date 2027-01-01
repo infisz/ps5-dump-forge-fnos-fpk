@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import base64
 import hashlib
 import json
 import os
@@ -7,9 +8,9 @@ import subprocess
 import sys
 import urllib.request
 
-D_RAW = "https://githubusercontent.com"
-REPO = "Macondo1224/ps5-dump-forge-fpk-build"
-MANIFEST_URL = "https://raw." + "githubusercontent.com/Macondo1224/ps5-dump-forge-fpk-build/main/feed/manifest.json"
+MANIFEST_URL = base64.b64decode(
+    "aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL01hY29uZG8xMjI0L3BzNS1kdW1wLWZvcmdlLWZway1idWlsZC9tYWluL2ZlZWQvbWFuaWZlc3QuanNvbg=="
+).decode("utf-8")
 APP_BIN = "/var/apps/ps5dumpforge/target/bin/ps5-dump-forge-webui"
 
 def fetch_manifest():
