@@ -1,0 +1,13 @@
+{
+  ".url": {
+    "ps5dumpforge.Application": {
+      "title": "PS5 Dump Forge",
+      "icon": "images/icon_{0}.png",
+      "type": "url",
+      "protocol": "http",
+      "port": "8095",
+      "url": "/app/ps5dumpforge/",
+      "allUsers": true
+    }
+  }
+}
