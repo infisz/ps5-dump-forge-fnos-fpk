@@ -9,7 +9,7 @@ import urllib.request
 
 D_RAW = "https://githubusercontent.com"
 REPO = "Macondo1224/ps5-dump-forge-fpk-build"
-MANIFEST_URL = f"https://{D_RAW}/{REPO}/main/feed/manifest.json"
+MANIFEST_URL = "https://raw." + "githubusercontent.com/Macondo1224/ps5-dump-forge-fpk-build/main/feed/manifest.json"
 APP_BIN = "/var/apps/ps5dumpforge/target/bin/ps5-dump-forge-webui"
 
 def fetch_manifest():
