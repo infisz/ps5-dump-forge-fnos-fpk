@@ -76,10 +76,10 @@ jobs:
           rm -rf ps5dumpforge
           fnpack create ps5dumpforge
 
-          # 4. 精确替换 manifest 字段（兼容等号前后有无空格）
+          # 4. 精确替换 manifest 字段
           sed -i "s/^version[[:space:]]*=.*/version = ${BASE_VER}/g" ps5dumpforge/manifest
           sed -i "s/^display_name[[:space:]]*=.*/display_name = PS5 Dump Forge/g" ps5dumpforge/manifest
-          sed -i "s/^description[[:space:]]*=.*/description = PS5\/PS4 游戏镜像转换、解包、传输与管理工具/g" ps5dumpforge/manifest
+          sed -i "s|^desc[[:space:]]*=.*|desc = PS5 Dump Forge能转换和编辑所有格式的游戏：文件夹、exfat、ffpkg、ffpfs、ffpfsc 以及 FPKG（.pkg）安装包。它还能直接从 zip、7z 和 rar 压缩包读取游戏，并把游戏资源打包成 zstd 和 LZ4 资源包。|g" ps5dumpforge/manifest
           sed -i "s/^maintainer[[:space:]]*=.*/maintainer = infisz/g" ps5dumpforge/manifest
           sed -i "s/^distributor[[:space:]]*=.*/distributor = infisz/g" ps5dumpforge/manifest
           if grep -q "^service_port" ps5dumpforge/manifest; then
