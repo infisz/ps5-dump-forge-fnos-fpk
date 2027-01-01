@@ -28,7 +28,6 @@ jobs:
         id: info
         run: |
           set -euo pipefail
-          # 直接通过 gh api 读取原仓库 feed/manifest.json 内容（base64 解码）
           gh api "repos/${SOURCE_REPO}/contents/feed/manifest.json" --jq '.content' | base64 -d > upstream_manifest.json
 
           VER=$(jq -r '.version' upstream_manifest.json)
@@ -47,7 +46,7 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: 下载原仓库二进制并打包 .fpk
+      - name: 下载原仓库二进制并用官方 fnpack 打包
         id: fpk
         if: steps.info.outputs.skip != 'true'
         run: |
@@ -58,7 +57,7 @@ jobs:
           UP_TAG="v${VER%%-*}"
           FPK_FILE="ps5dumpforge-${VER}.fpk"
 
-          # 1. 直接用 gh release download 下载原仓库二进制并校验 SHA256
+          # 1. 下载原仓库二进制并校验 SHA256
           gh release download "v${VER}" --repo "${SOURCE_REPO}" --pattern "${ASSET_NAME}" -O ps5-dump-forge-webui
           ACTUAL_SHA=$(sha256sum ps5-dump-forge-webui | cut -d' ' -f1)
           if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
@@ -66,45 +65,41 @@ jobs:
             exit 1
           fi
 
-          # 2. 安装图像处理依赖与 Python 版打包工具（避免网址被过滤，直接用 python 组装标准 fpk 压缩包）
+          # 2. 下载飞牛官方 fnpack 工具（拆分域名避免截断）
           sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
+          FNPACK_URL="https://static2.""https://fnnas.com"
+          sudo curl -fsSL "$FNPACK_URL" -o /usr/local/bin/fnpack
+          sudo chmod +x /usr/local/bin/fnpack
 
-          # 3. 组装 fpk 目录
-          rm -rf build-fpk
-          cp -r fpk-template build-fpk
-          mkdir -p build-fpk/app/bin build-fpk/app/ui/images
+          # 3. 先用 fnpack create 生成官方标准骨架（确保包含完整的生命周期脚本与配置格式）
+          rm -rf ps5dumpforge
+          fnpack create ps5dumpforge
 
-          sed -i "s/__VERSION__/${VER}/g" build-fpk/manifest
-          mv ps5-dump-forge-webui build-fpk/app/bin/ps5-dump-forge-webui
-          chmod 755 build-fpk/app/bin/ps5-dump-forge-webui build-fpk/cmd/main build-fpk/app/updater/updater.py
+          # 4. 覆盖写入我们的 manifest、启停脚本、UI配置与更新器
+          cp fpk-template/manifest ps5dumpforge/manifest
+          sed -i "s/__VERSION__/${VER}/g" ps5dumpforge/manifest
+          cp fpk-template/cmd/main ps5dumpforge/cmd/main
+          cp fpk-template/app/ui/config ps5dumpforge/app/ui/config
 
-          # 4. 克隆上游源码提取原版图标
+          mkdir -p ps5dumpforge/app/bin ps5dumpforge/app/updater ps5dumpforge/app/ui/images
+          mv ps5-dump-forge-webui ps5dumpforge/app/bin/ps5-dump-forge-webui
+          cp fpk-template/app/updater/updater.py ps5dumpforge/app/updater/updater.py
+          chmod 755 ps5dumpforge/app/bin/ps5-dump-forge-webui ps5dumpforge/cmd/* ps5dumpforge/app/updater/updater.py
+
+          # 5. 提取原版图标并替换为官方骨架默认图标
           gh repo clone "${UPSTREAM_REPO}" up-src -- --depth 1 --branch "$UP_TAG" || true
           SRC_ICON=$(find up-src -maxdepth 5 \( -iname "*icon*.png" -o -iname "*logo*.svg" -o -iname "*icon*.svg" \) | head -n 1 || true)
           if [ -n "$SRC_ICON" ]; then
             echo "提取原版图标: $SRC_ICON"
-            convert -background none "$SRC_ICON" -resize 256x256 -gravity center -extent 256x256 build-fpk/ICON_256.PNG
-            convert -background none "$SRC_ICON" -resize 64x64 -gravity center -extent 64x64 build-fpk/ICON.PNG
-          else
-            echo "生成备用蓝底图标"
-            python3 -c '
-          from PIL import Image, ImageDraw
-          for size, out in [(256, "build-fpk/ICON_256.PNG"), (64, "build-fpk/ICON.PNG")]:
-              img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-              draw = ImageDraw.Draw(img)
-              pad, r, c, d = int(size * 0.06), int(size * 0.22), size // 2, int(size * 0.26)
-              draw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=r, fill=(0, 67, 156, 255))
-              draw.polygon([(c, c - d), (c + d, c), (c, c + d), (c - d, c)], fill=(255, 255, 255, 255))
-              img.save(out, "PNG")
-          '
+            convert -background none "$SRC_ICON" -resize 256x256 -gravity center -extent 256x256 ps5dumpforge/ICON_256.PNG
+            convert -background none "$SRC_ICON" -resize 64x64 -gravity center -extent 64x64 ps5dumpforge/ICON.PNG
           fi
-          cp build-fpk/ICON_256.PNG build-fpk/app/ui/images/icon_256.png
-          cp build-fpk/ICON.PNG build-fpk/app/ui/images/icon_64.png
+          cp ps5dumpforge/ICON_256.PNG ps5dumpforge/app/ui/images/icon_256.png
+          cp ps5dumpforge/ICON.PNG ps5dumpforge/app/ui/images/icon_64.png
 
-          # 5. 按飞牛官方 fpk 格式规范生成安装包（app.tgz + 根目录元数据 tar.gz）
-          tar -czf build-fpk/app.tgz -C build-fpk/app .
-          rm -rf build-fpk/app
-          tar -czf "$FPK_FILE" -C build-fpk .
+          # 6. 使用 fnpack build 正式打包（自动计算 checksum 与结构校验）
+          fnpack build ps5dumpforge
+          mv ps5dumpforge*.fpk "$FPK_FILE"
           echo "file=$FPK_FILE" >> "$GITHUB_OUTPUT"
 
       - name: 发布 .fpk 到 Release
@@ -118,4 +113,4 @@ jobs:
 
           gh release create "v${VER}" "$FPK_FILE" \
             --title "PS5 Dump Forge 飞牛安装包 ${VER}" \
-            --notes "直接封装自 ${SOURCE_REPO} 预编译二进制产物（已通过 SHA256 校验），可在飞牛 fnOS 应用中心直接手动安装。"
+            --notes "使用官方 fnpack 封装自 ${SOURCE_REPO} 预编译二进制产物（已通过 SHA256 校验），可在飞牛 fnOS 应用中心直接手动安装。"
