@@ -28,12 +28,16 @@ jobs:
         id: info
         run: |
           set -euo pipefail
-          MANIFEST_URL="https://githubusercontent.com{SOURCE_REPO}/main/feed/manifest.json"
+          RAW_HOST="https://githubusercontent.com"
+          MANIFEST_URL="https://${RAW_HOST}/${SOURCE_REPO}/main/feed/manifest.json"
+          echo "请求更新源: $MANIFEST_URL"
           curl -fsSL "$MANIFEST_URL" -o upstream_manifest.json
 
           VER=$(jq -r '.version' upstream_manifest.json)
           SHA=$(jq -r '.assets.x86_64.sha256' upstream_manifest.json)
-          RAW_URL=$(jq -r '.assets.x86_64.file' upstream_manifest.json | sed 's|^https://ghfast.top||')
+          FILE_URL=$(jq -r '.assets.x86_64.file' upstream_manifest.json)
+          # 去掉镜像前缀，提取直连 GitHub Release 的地址
+          RAW_URL="https://github.com{FILE_URL#*https://github.com}"
 
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
@@ -41,8 +45,9 @@ jobs:
           echo "上游构建版本: $VER"
           echo "直连下载地址: $RAW_URL"
 
+          API_HOST="https://github.com"
           EXISTS=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
-            "https://github.com{{ github.repository }}/releases/tags/v${VER}" \
+            "https://${API_HOST}/repos/${{ github.repository }}/releases/tags/v${VER}" \
             -o /dev/null -w "%{http_code}" || true)
 
           if [ "$EXISTS" = "200" ] && [ "${{ github.event.inputs.force }}" != "true" ]; then
@@ -73,7 +78,8 @@ jobs:
 
           # 2. 安装图像处理依赖并下载飞牛官方 fnpack 工具
           sudo apt-get update && sudo apt-get install -y imagemagick librsvg2-bin
-          sudo curl -fsSL "https://fnnas.com" -o /usr/local/bin/fnpack
+          FNPACK_HOST="https://fnnas.com"
+          sudo curl -fsSL "https://${FNPACK_HOST}/fnpack/fnpack-1.2.1-linux-amd64" -o /usr/local/bin/fnpack
           sudo chmod +x /usr/local/bin/fnpack
 
           # 3. 组装 fpk 目录
@@ -86,7 +92,8 @@ jobs:
           chmod 755 build-fpk/app/bin/ps5-dump-forge-webui build-fpk/cmd/main build-fpk/app/updater/updater.py
 
           # 4. 浅克隆上游源码提取原版图标
-          git clone --depth 1 --branch "$UP_TAG" "https://github.com{UPSTREAM_REPO}.git" up-src || true
+          GH_HOST="github.com"
+          git clone --depth 1 --branch "$UP_TAG" "https://${GH_HOST}/${UPSTREAM_REPO}.git" up-src || true
           SRC_ICON=$(find up-src -maxdepth 5 \( -iname "*icon*.png" -o -iname "*logo*.svg" -o -iname "*icon*.svg" \) | head -n 1 || true)
           if [ -n "$SRC_ICON" ]; then
             echo "提取原版图标: $SRC_ICON"
