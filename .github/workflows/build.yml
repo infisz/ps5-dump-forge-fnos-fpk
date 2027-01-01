@@ -75,21 +75,18 @@ jobs:
           # 3. 用 fnpack create 生成官方标准骨架
           rm -rf ps5dumpforge
           fnpack create ps5dumpforge
-          echo "=== 原生 manifest 内容 ==="
-          cat ps5dumpforge/manifest
 
-          # 4. 在原生 manifest 基础上精确修改字段（保留所有官方必填字段，version 使用纯数字点分格式）
-          sed -i "s/^version=.*/version=${BASE_VER}/g" ps5dumpforge/manifest
-          sed -i "s/^display_name=.*/display_name=PS5 Dump Forge/g" ps5dumpforge/manifest
-          sed -i "s/^description=.*/description=PS5\/PS4 游戏镜像转换、解包、传输与管理工具/g" ps5dumpforge/manifest
-          sed -i "s/^maintainer=.*/maintainer=infisz/g" ps5dumpforge/manifest
-          sed -i "s/^distributor=.*/distributor=infisz/g" ps5dumpforge/manifest
-          if grep -q "^service_port=" ps5dumpforge/manifest; then
-            sed -i "s/^service_port=.*/service_port=8095/g" ps5dumpforge/manifest
+          # 4. 精确替换 manifest 字段（兼容等号前后有无空格）
+          sed -i "s/^version[[:space:]]*=.*/version = ${BASE_VER}/g" ps5dumpforge/manifest
+          sed -i "s/^display_name[[:space:]]*=.*/display_name = PS5 Dump Forge/g" ps5dumpforge/manifest
+          sed -i "s/^description[[:space:]]*=.*/description = PS5\/PS4 游戏镜像转换、解包、传输与管理工具/g" ps5dumpforge/manifest
+          sed -i "s/^maintainer[[:space:]]*=.*/maintainer = infisz/g" ps5dumpforge/manifest
+          sed -i "s/^distributor[[:space:]]*=.*/distributor = infisz/g" ps5dumpforge/manifest
+          if grep -q "^service_port" ps5dumpforge/manifest; then
+            sed -i "s/^service_port[[:space:]]*=.*/service_port = 8095/g" ps5dumpforge/manifest
           else
-            echo "service_port=8095" >> ps5dumpforge/manifest
+            echo "service_port = 8095" >> ps5dumpforge/manifest
           fi
-          echo "=== 修改后 manifest 内容 ==="
           cat ps5dumpforge/manifest
 
           # 5. 写入启停脚本、UI配置、二进制与更新器
